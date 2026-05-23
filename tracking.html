@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tracking Delivery Order &mdash; SITTA</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body>
+    <div id="app" class="page">
+        <header class="topbar">
+            <div class="topbar-brand">
+                <a href="index.html">SITTA</a>
+                <span class="topbar-sep">/</span>
+                <span>Tracking DO</span>
+            </div>
+            <nav class="topbar-nav">
+                <a href="index.html">Home</a>
+                <a href="stok.html">Stok</a>
+                <a href="tracking.html" class="active">Tracking DO</a>
+            </nav>
+        </header>
+
+        <main class="container">
+            <section class="page-header">
+                <div>
+                    <h1>Tracking Delivery Order</h1>
+                    <p class="muted">Total {{ dataDO.length }} DO terdaftar di sistem</p>
+                </div>
+                <button class="btn-primary" @click="openCreateModal">+ Tambah DO</button>
+            </section>
+
+            <section class="search-section">
+                <input type="text" v-model.trim="searchQuery" placeholder="Cari berdasarkan Nomor DO / NIM / Nama...">
+                <button class="btn-secondary" @click="searchQuery = ''" v-if="searchQuery">Reset</button>
+            </section>
+
+            <section class="do-list">
+                <div class="do-empty" v-if="filteredDO.length === 0">
+                    Tidak ada Delivery Order yang cocok.
+                </div>
+
+                <div class="do-card" v-for="do_ in filteredDO" :key="do_.nomorDO">
+                    <div class="do-card-header">
+                        <div>
+                            <h3 v-text="do_.nomorDO"></h3>
+                            <p class="muted">{{ do_.nim }} &mdash; {{ do_.nama }}</p>
+                        </div>
+                        <span class="badge" :class="statusBadgeClass(do_.status)">
+                            {{ do_.status }}
+                        </span>
+                    </div>
+
+                    <div class="do-card-body">
+                        <div class="do-info-grid">
+                            <div><b>Ekspedisi:</b> {{ do_.ekspedisi }}</div>
+                            <div><b>Tanggal Kirim:</b> {{ do_.tanggalKirim }}</div>
+                            <div><b>Paket:</b> {{ paketInfo(do_.paket) }}</div>
+                            <div><b>Total:</b> {{ formatRp(do_.total) }}</div>
+                        </div>
+
+                        <button class="btn-mini" @click="toggleExpand(do_.nomorDO)">
+                            {{ expanded === do_.nomorDO ? 'Tutup Detail' : 'Lihat Detail Perjalanan' }}
+                        </button>
+
+                        <div class="timeline" v-show="expanded === do_.nomorDO">
+                            <div class="timeline-item" v-for="(p, idx) in do_.perjalanan" :key="idx"
+                                :class="{ active: idx === do_.perjalanan.length - 1 }">
+                                <div class="timeline-dot"></div>
+                                <div class="timeline-content">
+                                    <div class="timeline-time">{{ p.waktu }}</div>
+                                    <div class="timeline-text">{{ p.keterangan }}</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <div class="modal" v-show="modalOpen" @click.self="closeModal">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2>Tambah Delivery Order</h2>
+                    <span class="modal-close" @click="closeModal">&times;</span>
+                </div>
+
+                <form class="modal-form" @submit.prevent="saveDO">
+                    <div class="form-row">
+                        <label>Nomor DO (otomatis)</label>
+                        <input type="text" :value="nextNomorDO" disabled>
+                    </div>
+
+                    <div class="form-row form-grid-2">
+                        <div>
+                            <label>NIM</label>
+                            <input type="text" v-model.trim="form.nim" placeholder="cth: 052475207">
+                            <small class="error" v-if="errors.nim">{{ errors.nim }}</small>
+                        </div>
+                        <div>
+                            <label>Nama</label>
+                            <input type="text" v-model.trim="form.nama" placeholder="cth: Dhimas Atha">
+                            <small class="error" v-if="errors.nama">{{ errors.nama }}</small>
+                        </div>
+                    </div>
+
+                    <div class="form-row">
+                        <label>Ekspedisi</label>
+                        <select v-model="form.ekspedisi">
+                            <option value="">-- Pilih Ekspedisi --</option>
+                            <option v-for="e in pengirimanList" :key="e.kode" :value="e.nama">
+                                {{ e.nama }}
+                            </option>
+                        </select>
+                        <small class="error" v-if="errors.ekspedisi">{{ errors.ekspedisi }}</small>
+                    </div>
+
+                    <div class="form-row">
+                        <label>Paket Bahan Ajar</label>
+                        <select v-model="form.paket">
+                            <option value="">-- Pilih Paket --</option>
+                            <option v-for="p in paketList" :key="p.kode" :value="p.kode">
+                                {{ p.kode }} &mdash; {{ p.nama }}
+                            </option>
+                        </select>
+                        <small class="error" v-if="errors.paket">{{ errors.paket }}</small>
+
+                        <div class="paket-detail" v-if="selectedPaket">
+                            <div class="paket-detail-title">
+                                Detail Isi Paket &mdash; <b>{{ selectedPaket.nama }}</b>
+                            </div>
+                            <ul>
+                                <li v-for="(kode, i) in selectedPaket.isi" :key="i">
+                                    {{ judulByKode(kode) }}
+                                </li>
+                            </ul>
+                            <div class="paket-detail-price">
+                                Total Harga: <b>{{ formatRp(selectedPaket.harga) }}</b>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="form-row form-grid-2">
+                        <div>
+                            <label>Tanggal Kirim</label>
+                            <input type="date" v-model="form.tanggalKirim">
+                            <small class="error" v-if="errors.tanggalKirim">{{ errors.tanggalKirim }}</small>
+                        </div>
+                        <div>
+                            <label>&nbsp;</label>
+                            <button type="button" class="btn-secondary" @click="setTodayDate">
+                                Pakai Tanggal Hari Ini
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="form-row">
+                        <label>Total Harga (auto dari paket)</label>
+                        <input type="text" :value="formatRp(totalHargaForm)" disabled>
+                    </div>
+
+                    <div class="modal-footer">
+                        <button type="button" class="btn-secondary" @click="closeModal">Batal</button>
+                        <button type="submit" class="btn-primary">Simpan DO</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <div class="toast" v-show="toast.show" :class="'toast-' + toast.type">
+            {{ toast.message }}
+        </div>
+
+    </div>
+
+    <!-- Vue 3 via CDN -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+    <script src="js/dataBahanAjar.js"></script>
+    <script src="js/tracking-app.js"></script>
+</body>
+
+</html>
